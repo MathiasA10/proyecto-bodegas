@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import timedelta
 import cloudinary
 import dj_database_url
+from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -82,6 +83,7 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # Configuración CORS (permite solicitudes desde el frontend de React)
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',')

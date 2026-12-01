@@ -78,6 +78,10 @@ def serializar_pedido(pedido):
         'estado': pedido.estado,
         'metodo_entrega': pedido.metodo_entrega,
         'metodo_pago': pedido.metodo_pago,
+        'telefono_pago': pedido.telefono_pago,
+        'referencia_pago': pedido.referencia_pago,
+        'tarjeta_ultimos4': pedido.tarjeta_ultimos4,
+        'tarjeta_marca': pedido.tarjeta_marca,
         'distancia_km': float(pedido.distancia_km) if pedido.distancia_km is not None else None,
         'created_at': pedido.created_at.strftime('%Y-%m-%d %H:%M:%S'),
         'items': detalles,
@@ -380,6 +384,40 @@ class CrearPedidoView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        if any(
+            campo in data
+            for campo in ('numero_tarjeta', 'tarjeta_numero', 'cvv', 'codigo_seguridad')
+        ):
+            return Response(
+                {'error': 'No envíes datos completos de tarjeta.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        telefono_pago = str(data.get('telefono_pago', '')).strip()
+        referencia_pago = str(data.get('referencia_pago', '')).strip()[:40]
+        tarjeta_ultimos4 = str(data.get('tarjeta_ultimos4', '')).strip()
+        tarjeta_marca = str(data.get('tarjeta_marca', '')).strip()[:20]
+
+        if metodo_pago in ('YAPE', 'PLIN'):
+            if not TELEFONO_PERU_RE.match(telefono_pago):
+                return Response(
+                    {'error': 'Ingresa el celular de Yape/Plin (9 dígitos).'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            tarjeta_ultimos4 = ''
+            tarjeta_marca = ''
+        elif metodo_pago == 'TARJETA':
+            if not re.fullmatch(r'\d{4}', tarjeta_ultimos4):
+                return Response(
+                    {'error': 'Los últimos 4 dígitos de la tarjeta no son válidos.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            telefono_pago = ''
+        else:
+            telefono_pago = ''
+            tarjeta_ultimos4 = ''
+            tarjeta_marca = ''
+
         direccion_entrega = str(data.get('direccion_entrega', '')).strip()
         if len(direccion_entrega) > 255:
             return Response(
@@ -534,6 +572,10 @@ class CrearPedidoView(APIView):
                     estado='PENDIENTE',
                     metodo_entrega=metodo_entrega,
                     metodo_pago=metodo_pago,
+                    telefono_pago=telefono_pago or None,
+                    referencia_pago=referencia_pago or None,
+                    tarjeta_ultimos4=tarjeta_ultimos4 or None,
+                    tarjeta_marca=tarjeta_marca or None,
                     idempotency_key=idempotency_key,
                     idempotency_hash=idempotency_hash,
                 )
@@ -740,6 +782,10 @@ class SeguimientoPedidoView(APIView):
             'direccion_entrega': pedido.direccion_entrega,
             'metodo_entrega': pedido.metodo_entrega,
             'metodo_pago': pedido.metodo_pago,
+            'telefono_pago': pedido.telefono_pago,
+            'referencia_pago': pedido.referencia_pago,
+            'tarjeta_ultimos4': pedido.tarjeta_ultimos4,
+            'tarjeta_marca': pedido.tarjeta_marca,
             'distancia_km': float(pedido.distancia_km) if pedido.distancia_km is not None else None,
             'subtotal': float(pedido.subtotal),
             'igv': float(pedido.igv),
@@ -807,6 +853,10 @@ class BoletaPedidoView(APIView):
                 },
                 'metodo_entrega': pedido.metodo_entrega,
                 'metodo_pago': pedido.metodo_pago,
+                'telefono_pago': pedido.telefono_pago,
+                'referencia_pago': pedido.referencia_pago,
+                'tarjeta_ultimos4': pedido.tarjeta_ultimos4,
+                'tarjeta_marca': pedido.tarjeta_marca,
                 'items': [
                     {
                         'producto': detalle.producto_nombre or (

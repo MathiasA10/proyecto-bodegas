@@ -107,6 +107,14 @@ export default function BoletaPage() {
                 {boleta.metodo_entrega === 'RECOJO' ? 'Recojo en tienda' : 'Delivery'}
               </p>
               <p className="text-slate-500">{formatearMetodoPago(boleta.metodo_pago)}</p>
+              {boleta.telefono_pago && (
+                <p className="text-slate-500">{boleta.telefono_pago}</p>
+              )}
+              {boleta.tarjeta_ultimos4 && (
+                <p className="text-slate-500">
+                  {boleta.tarjeta_marca || 'Tarjeta'} **** {boleta.tarjeta_ultimos4}
+                </p>
+              )}
             </div>
           </div>
 

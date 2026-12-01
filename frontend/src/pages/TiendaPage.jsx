@@ -33,7 +33,17 @@ import Toast from '../components/Toast';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useGeolocation } from '../hooks/useGeolocation';
-import { desglosarIgv } from '../utils/formatos';
+import { extraerMensajeError } from '../utils/errores';
+import { desglosarIgv, formatearMetodoPago } from '../utils/formatos';
+import { generarIdempotencyKey } from '../utils/idempotency';
+import {
+  detectarMarca,
+  formatearNumeroTarjeta,
+  luhnValido,
+  simularTarjeta,
+  soloDigitos,
+  vencimientoValido,
+} from '../utils/pagos';
 import { calcularDistanciaKm, formatearDistancia } from '../utils/geo';
 import { esTelefonoValido, normalizarTelefono } from '../utils/validators';
 import '../utils/fixLeafletIcon';
@@ -107,6 +117,14 @@ export default function TiendaPage() {
   const [paso, setPaso] = useState(1);
   const [metodoEntrega, setMetodoEntrega] = useState('RECOJO');
   const [metodoPago, setMetodoPago] = useState('CONTRA_ENTREGA');
+  const [datosPago, setDatosPago] = useState({
+    telefono: '',
+    tarjetaNumero: '',
+    tarjetaTitular: '',
+    tarjetaVencimiento: '',
+    tarjetaCvv: '',
+  });
+  const [errorPago, setErrorPago] = useState('');
   const [cliente, setCliente] = useState({
     nombre: usuario?.nombre || '',
     telefono: '',
@@ -204,6 +222,64 @@ export default function TiendaPage() {
     cliente.nombre.trim() !== '' && esTelefonoValido(cliente.telefono);
   const puedeConfirmar = Boolean(usuario) && usuario.rol === 'CLIENTE';
 
+  const detallePago =
+    metodoPago === 'TARJETA'
+      ? `**** ${soloDigitos(datosPago.tarjetaNumero).slice(-4)}`
+      : metodoPago === 'YAPE' || metodoPago === 'PLIN'
+        ? normalizarTelefono(datosPago.telefono)
+        : '';
+
+  const tarjetaFormValida =
+    luhnValido(datosPago.tarjetaNumero) &&
+    datosPago.tarjetaTitular.trim().length >= 3 &&
+    vencimientoValido(datosPago.tarjetaVencimiento) &&
+    /^\d{3,4}$/.test(datosPago.tarjetaCvv);
+
+  const paso3Valido =
+    metodoPago === 'CONTRA_ENTREGA' ||
+    ((metodoPago === 'YAPE' || metodoPago === 'PLIN') &&
+      esTelefonoValido(datosPago.telefono)) ||
+    (metodoPago === 'TARJETA' && tarjetaFormValida);
+
+  const validarPaso3 = () => {
+    setErrorPago('');
+
+    if (metodoPago === 'YAPE' || metodoPago === 'PLIN') {
+      if (!esTelefonoValido(datosPago.telefono)) {
+        setErrorPago('Ingresa un celular válido de 9 dígitos.');
+        return false;
+      }
+      return true;
+    }
+
+    if (metodoPago === 'TARJETA') {
+      if (!luhnValido(datosPago.tarjetaNumero)) {
+        setErrorPago('El número de tarjeta no es válido.');
+        return false;
+      }
+      if (datosPago.tarjetaTitular.trim().length < 3) {
+        setErrorPago('Ingresa el nombre del titular.');
+        return false;
+      }
+      if (!vencimientoValido(datosPago.tarjetaVencimiento)) {
+        setErrorPago('El vencimiento debe tener formato MM/AA y ser futuro.');
+        return false;
+      }
+      if (!/^\d{3,4}$/.test(datosPago.tarjetaCvv)) {
+        setErrorPago('El CVV debe tener 3 o 4 dígitos.');
+        return false;
+      }
+
+      const resultado = simularTarjeta(datosPago.tarjetaNumero);
+      if (!resultado.exito) {
+        setErrorPago(resultado.mensaje);
+        return false;
+      }
+    }
+
+    return true;
+  };
+
   const agregarProducto = (producto) => {
     if (!tienda?.abierto) return;
     const esOtraBodega =
@@ -230,6 +306,7 @@ export default function TiendaPage() {
   const continuar = () => {
     if (paso === 1 && itemsCarrito.length === 0) return;
     if (paso === 2 && !paso2Valido) return;
+    if (paso === 3 && !validarPaso3()) return;
     if (paso < 4) setPaso((actual) => actual + 1);
   };
 
@@ -239,12 +316,16 @@ export default function TiendaPage() {
 
   useEffect(() => {
     if (paso === 4) {
-      idempotencyKeyRef.current = crypto.randomUUID();
+      idempotencyKeyRef.current = generarIdempotencyKey();
     }
   }, [paso]);
 
   const confirmarPedido = async () => {
     if (!tienda || itemsCarrito.length === 0 || !paso4Valido) return;
+    if (!paso3Valido) {
+      setErrorPedido('Completa los datos del método de pago.');
+      return;
+    }
     if (!puedeConfirmar) {
       setErrorPedido(
         'Debes iniciar sesión con una cuenta de cliente para confirmar tu pedido.'
@@ -270,6 +351,22 @@ export default function TiendaPage() {
         direccion_entrega: direccionFinal,
         metodo_entrega: metodoEntrega,
         metodo_pago: metodoPago,
+        telefono_pago:
+          metodoPago === 'YAPE' || metodoPago === 'PLIN'
+            ? normalizarTelefono(datosPago.telefono)
+            : null,
+        referencia_pago:
+          metodoPago === 'TARJETA'
+            ? `SIM-${soloDigitos(datosPago.tarjetaNumero).slice(-4)}`
+            : null,
+        tarjeta_ultimos4:
+          metodoPago === 'TARJETA'
+            ? soloDigitos(datosPago.tarjetaNumero).slice(-4)
+            : null,
+        tarjeta_marca:
+          metodoPago === 'TARJETA'
+            ? detectarMarca(datosPago.tarjetaNumero)
+            : null,
         cliente_lat:
           metodoEntrega === 'DELIVERY' ? ubicacionEntrega?.[0] ?? null : null,
         cliente_lng:
@@ -281,7 +378,7 @@ export default function TiendaPage() {
       };
 
       const idempotencyKey =
-        idempotencyKeyRef.current || crypto.randomUUID();
+        idempotencyKeyRef.current || generarIdempotencyKey();
       idempotencyKeyRef.current = idempotencyKey;
       const res = await api.post('public/pedidos/crear/', payload, {
         headers: { 'Idempotency-Key': idempotencyKey },
@@ -293,10 +390,20 @@ export default function TiendaPage() {
         igv: res.data.igv,
         total: res.data.total,
         numeroComprobante: res.data.numero_comprobante,
+        metodoPago,
+        detallePago,
         distancia: res.data.distancia_km,
       });
       cart.vaciar();
       idempotencyKeyRef.current = null;
+      setDatosPago({
+        telefono: '',
+        tarjetaNumero: '',
+        tarjetaTitular: '',
+        tarjetaVencimiento: '',
+        tarjetaCvv: '',
+      });
+      setErrorPago('');
       setPaso(1);
       setCliente({
         nombre: usuario?.nombre || '',
@@ -306,8 +413,10 @@ export default function TiendaPage() {
       });
     } catch (err) {
       setErrorPedido(
-        err.response?.data?.error ||
+        extraerMensajeError(
+          err,
           'No pudimos registrar tu pedido. Intenta nuevamente.'
+        )
       );
     } finally {
       setEnviando(false);
@@ -394,6 +503,17 @@ export default function TiendaPage() {
               <span className="text-slate-500">Entrega</span>
               <span className="font-semibold text-slate-800">
                 {metodoEntrega === 'RECOJO' ? 'Recojo en tienda' : 'Delivery'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Pago</span>
+              <span className="text-right font-semibold text-slate-800">
+                {formatearMetodoPago(pedidoCreado.metodoPago)}
+                {pedidoCreado.detallePago && (
+                  <span className="block text-[10px] text-slate-500">
+                    {pedidoCreado.detallePago}
+                  </span>
+                )}
               </span>
             </div>
             {pedidoCreado.distancia != null && (
@@ -851,6 +971,12 @@ export default function TiendaPage() {
                         detalle: 'Pagas al recibir tu pedido',
                         icono: CreditCard,
                       },
+                      {
+                        valor: 'TARJETA',
+                        etiqueta: 'Tarjeta',
+                        detalle: 'Pago simulado con tarjeta de prueba',
+                        icono: CreditCard,
+                      },
                     ].map((opcion) => {
                       const Icono = opcion.icono;
                       const activo = metodoPago === opcion.valor;
@@ -884,6 +1010,131 @@ export default function TiendaPage() {
                       );
                     })}
                   </div>
+
+                  {(metodoPago === 'YAPE' || metodoPago === 'PLIN') && (
+                    <div className="mt-3 rounded-xl border border-brand-100 bg-brand-50 p-3">
+                      <label htmlFor="pago-telefono" className="text-[11px] font-semibold text-slate-700">
+                        Celular asociado a {formatearMetodoPago(metodoPago)}
+                      </label>
+                      <input
+                        id="pago-telefono"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={9}
+                        value={datosPago.telefono}
+                        onChange={(e) =>
+                          setDatosPago((actual) => ({
+                            ...actual,
+                            telefono: normalizarTelefono(e.target.value),
+                          }))
+                        }
+                        placeholder="999999999"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        Simulación: no se realizará ningún cobro.
+                      </p>
+                    </div>
+                  )}
+
+                  {metodoPago === 'TARJETA' && (
+                    <div className="mt-3 space-y-3 rounded-xl border border-brand-100 bg-brand-50 p-3">
+                      <div>
+                        <label htmlFor="pago-tarjeta" className="text-[11px] font-semibold text-slate-700">
+                          Número de tarjeta
+                        </label>
+                        <input
+                          id="pago-tarjeta"
+                          inputMode="numeric"
+                          autoComplete="cc-number"
+                          value={formatearNumeroTarjeta(datosPago.tarjetaNumero)}
+                          onChange={(e) =>
+                            setDatosPago((actual) => ({
+                              ...actual,
+                              tarjetaNumero: formatearNumeroTarjeta(e.target.value),
+                            }))
+                          }
+                          placeholder="4111 1111 1111 1111"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="pago-titular" className="text-[11px] font-semibold text-slate-700">
+                          Titular
+                        </label>
+                        <input
+                          id="pago-titular"
+                          autoComplete="cc-name"
+                          value={datosPago.tarjetaTitular}
+                          onChange={(e) =>
+                            setDatosPago((actual) => ({
+                              ...actual,
+                              tarjetaTitular: e.target.value,
+                            }))
+                          }
+                          placeholder="Nombre como aparece en la tarjeta"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="pago-vencimiento" className="text-[11px] font-semibold text-slate-700">
+                            Vencimiento
+                          </label>
+                          <input
+                            id="pago-vencimiento"
+                            inputMode="numeric"
+                            autoComplete="cc-exp"
+                            maxLength={5}
+                            value={datosPago.tarjetaVencimiento}
+                            onChange={(e) => {
+                              const digitos = soloDigitos(e.target.value).slice(0, 4);
+                              const valor =
+                                digitos.length > 2
+                                  ? `${digitos.slice(0, 2)}/${digitos.slice(2)}`
+                                  : digitos;
+                              setDatosPago((actual) => ({
+                                ...actual,
+                                tarjetaVencimiento: valor,
+                              }));
+                            }}
+                            placeholder="MM/AA"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pago-cvv" className="text-[11px] font-semibold text-slate-700">
+                            CVV
+                          </label>
+                          <input
+                            id="pago-cvv"
+                            type="password"
+                            inputMode="numeric"
+                            autoComplete="cc-csc"
+                            maxLength={4}
+                            value={datosPago.tarjetaCvv}
+                            onChange={(e) =>
+                              setDatosPago((actual) => ({
+                                ...actual,
+                                tarjetaCvv: soloDigitos(e.target.value).slice(0, 4),
+                              }))
+                            }
+                            placeholder="123"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        Prueba: 4111 1111 1111 1111 (éxito), 4000 0000 0000 9995 (saldo insuficiente).
+                      </p>
+                    </div>
+                  )}
+
+                  {errorPago && (
+                    <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+                      {errorPago}
+                    </p>
+                  )}
 
                   <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
                     <button
@@ -940,12 +1191,13 @@ export default function TiendaPage() {
                     )}
                     <div className="flex justify-between">
                       <span className="text-slate-500">Pago</span>
-                      <span className="font-semibold text-slate-800">
-                        {metodoPago === 'YAPE'
-                          ? 'Yape'
-                          : metodoPago === 'PLIN'
-                            ? 'Plin'
-                            : 'Contra entrega'}
+                      <span className="text-right font-semibold text-slate-800">
+                        {formatearMetodoPago(metodoPago)}
+                        {detallePago && (
+                          <span className="block text-[10px] text-slate-500">
+                            {detallePago}
+                          </span>
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-slate-200 pt-2">

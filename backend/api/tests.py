@@ -37,6 +37,23 @@ class GeoUtilsTests(SimpleTestCase):
         self.assertIsNone(haversine_km('abc', -77.0, -12.0, -77.0))
 
 
+class CorsTests(SimpleTestCase):
+    def test_permite_header_idempotency_key(self):
+        cliente = APIClient()
+        res = cliente.options(
+            '/api/public/pedidos/crear/',
+            HTTP_ORIGIN='https://proyecto-bodegas-web.onrender.com',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='idempotency-key',
+        )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(
+            'idempotency-key',
+            res['access-control-allow-headers'].lower(),
+        )
+
+
 class BaseApiTestCase(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(
@@ -439,6 +456,55 @@ class HistorialPedidoTests(BaseApiTestCase):
         detalle = DetallePedido.objects.get(pedido_id=pedido_id)
         self.assertIsNone(detalle.producto)
         self.assertEqual(detalle.producto_nombre, 'Agua 600ml')
+
+
+class PagoTests(BaseApiTestCase):
+    def test_yape_requiere_telefono(self):
+        res = self.crear_pedido(metodo_pago='YAPE')
+        self.assertEqual(res.status_code, 400)
+
+    def test_yape_guarda_telefono(self):
+        res = self.crear_pedido(
+            metodo_pago='YAPE',
+            telefono_pago='987654321',
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+
+        pedido = Pedido.objects.get(id=res.data['pedido_id'])
+        self.assertEqual(pedido.telefono_pago, '987654321')
+
+        boleta = self.client.get(
+            f"/api/cliente/pedidos/{pedido.id}/boleta/"
+        )
+        self.assertEqual(boleta.status_code, 200, boleta.data)
+        self.assertEqual(boleta.data['telefono_pago'], '987654321')
+
+    def test_tarjeta_requiere_ultimos4(self):
+        res = self.crear_pedido(metodo_pago='TARJETA')
+        self.assertEqual(res.status_code, 400)
+
+    def test_tarjeta_guarda_datos_enmascarados(self):
+        res = self.crear_pedido(
+            metodo_pago='TARJETA',
+            tarjeta_ultimos4='1111',
+            tarjeta_marca='Visa',
+            referencia_pago='SIM-1111',
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+
+        pedido = Pedido.objects.get(id=res.data['pedido_id'])
+        self.assertEqual(pedido.tarjeta_ultimos4, '1111')
+        self.assertEqual(pedido.tarjeta_marca, 'Visa')
+        self.assertIsNone(pedido.telefono_pago)
+
+    def test_no_acepta_numero_completo_de_tarjeta(self):
+        res = self.crear_pedido(
+            metodo_pago='TARJETA',
+            numero_tarjeta='4111111111111111',
+            tarjeta_ultimos4='1111',
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('No envíes datos completos', res.data['error'])
 
 
 class ComprobanteTests(BaseApiTestCase):
