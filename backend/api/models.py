@@ -125,6 +125,7 @@ class Pedido(models.Model):
         ('YAPE', 'Yape'),
         ('PLIN', 'Plin'),
         ('CONTRA_ENTREGA', 'Contra entrega'),
+        ('TARJETA', 'Tarjeta'),
     )
     bodega = models.ForeignKey(Bodega, on_delete=models.PROTECT, related_name='pedidos')
     cliente = models.ForeignKey(Usuario, on_delete=models.SET_NULL, related_name='pedidos_cliente', null=True, blank=True)
@@ -145,6 +146,10 @@ class Pedido(models.Model):
     estado = models.CharField(max_length=25, choices=ESTADO_CHOICES, default='PENDIENTE')
     metodo_entrega = models.CharField(max_length=15, choices=METODO_ENTREGA_CHOICES, default='RECOJO')
     metodo_pago = models.CharField(max_length=15, choices=METODO_PAGO_CHOICES, default='CONTRA_ENTREGA')
+    telefono_pago = models.CharField(max_length=9, blank=True, null=True)
+    referencia_pago = models.CharField(max_length=40, blank=True, null=True)
+    tarjeta_ultimos4 = models.CharField(max_length=4, blank=True, null=True)
+    tarjeta_marca = models.CharField(max_length=20, blank=True, null=True)
     repartidor_lat = models.DecimalField(max_digits=10, decimal_places=8, null=True, blank=True)
     repartidor_lng = models.DecimalField(max_digits=11, decimal_places=8, null=True, blank=True)
     idempotency_key = models.CharField(max_length=64, blank=True, null=True)

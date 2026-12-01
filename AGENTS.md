@@ -83,6 +83,7 @@ El frontend apunta por defecto a `http://127.0.0.1:8000/api/`; el backend debe c
 - La migración `api/0008` (estado `LISTO_PARA_RECOGER` y conversión de pedidos de recojo) ya está aplicada en la BD remota.
 - Las migraciones `api/0009`, `0010` y `0011` (idempotencia, cascadas seguras y snapshot de producto) ya están aplicadas en la BD remota.
 - Las migraciones `api/0012`, `0013` y `0014` (IGV, boleta simulada y correlativo por bodega) ya están aplicadas en la BD remota.
+- La migración `api/0015` (pagos Yape/Plin con celular y tarjeta simulada) ya está aplicada en la BD remota.
 - Imágenes de productos: `CLOUDINARY_URL` en `backend/.env`; la subida se hace desde el backend con `cloudinary.uploader`.
 - Recuperación de contraseña por OTP de 6 dígitos: en producción se envía con Brevo HTTP API mediante `BREVO_API_KEY` y `DEFAULT_FROM_EMAIL`; sin esa clave usa consola en desarrollo.
 - `core/test_settings.py` usa SQLite en memoria, email locmem y throttles altos para tests; no toca la BD remota.
@@ -105,7 +106,7 @@ El frontend apunta por defecto a `http://127.0.0.1:8000/api/`; el backend debe c
 - `Categoria`: pertenece a una bodega; nombre único por bodega; al crear una bodega se generan `Abarrotes`, `Bebidas`, `Limpieza`, `Snacks`, `Otros`; el bodeguero puede crear/eliminar las suyas.
 - `Producto`: pertenece a una bodega y a una categoría de esa misma bodega; imagen opcional subida a Cloudinary (`imagen`, `imagen_public_id`).
 - `PasswordResetOTP`: código de 6 dígitos hasheado, vence en 10 minutos, máximo 5 intentos y 3 solicitudes cada 15 minutos.
-- `Pedido`: métodos `RECOJO`/`DELIVERY`, pagos `YAPE`/`PLIN`/`CONTRA_ENTREGA`; guarda `cliente`, coordenadas, `distancia_km`, claves de idempotencia, `subtotal`, `igv`, `total` y datos del comprobante.
+- `Pedido`: métodos `RECOJO`/`DELIVERY`, pagos `YAPE`/`PLIN`/`CONTRA_ENTREGA`/`TARJETA`; guarda `cliente`, coordenadas, `distancia_km`, claves de idempotencia, `subtotal`, `igv`, `total`, datos del comprobante y datos de pago enmascarados (`telefono_pago`, `tarjeta_ultimos4`, `tarjeta_marca`).
 - `SecuenciaComprobante`: una por bodega; serie `B001` y correlativo propio. El número sigue el formato `B001-00000001`.
 - `DetallePedido`: guarda precio unitario y snapshot de `producto_nombre`; el producto puede quedar nulo sin perder el historial.
 - `Bodega.usuario` y `Pedido.bodega` usan `PROTECT`; `Pedido.cliente` y `DetallePedido.producto` usan `SET_NULL`.
@@ -161,7 +162,7 @@ Reglas clave:
 - `src/components/RequireAuth.jsx`: protección de rutas por login y rol.
 - `src/components/CatalogoProductos.jsx` y `ProductoModal.jsx`: catálogo compartido y alta/edición con imagen.
 - `src/pages/MapaCliente.jsx`: descubrimiento de bodegas, círculo de radio, búsqueda, sesión y acceso a pedidos.
-- `src/pages/TiendaPage.jsx`: catálogo `/tienda/:id` y checkout en 4 pasos; confirmar exige sesión.
+- `src/pages/TiendaPage.jsx`: catálogo `/tienda/:id` y checkout en 4 pasos; Yape/Plin piden celular y tarjeta usa simulación con tarjetas de prueba.
 - `src/pages/MisPedidosPage.jsx`: historial del cliente autenticado.
 - `src/pages/RecuperarPassword.jsx`: flujo OTP de recuperación.
 - `src/pages/BodegaDashboard.jsx`: pestañas perfil, mi tienda, pedidos y reportes.
@@ -187,11 +188,12 @@ Convenciones:
 - Despliegue en Render y OTP real con Brevo: verificados.
 - Code-splitting con `React.lazy` + `Suspense`: implementado; el bundle inicial bajó de ~562 kB a ~301 kB y las páginas pesadas se cargan por separado.
 - Rate limiting por scopes en login, registro, OTP y creación de pedidos: implementado y probado.
-- Pruebas E2E con Playwright: 16 aprobadas (escritorio y móvil) usando `core.e2e_settings` y `seed_e2e`; incluye checkout de recojo y accesibilidad.
+- Pruebas E2E con Playwright: 22 aprobadas (escritorio y móvil) usando `core.e2e_settings` y `seed_e2e`; incluye checkout, Yape, tarjeta aprobada/rechazada, boleta y accesibilidad.
 - IGV 18% incluido en el precio y boleta simulada con correlativo por bodega.
+- CORS permite el header `Idempotency-Key`; se corrigió el error de compra en producción.
 - Migraciones `0006`, `0007` y `0008` aplicadas en la BD compartida.
 - Migraciones `0009`, `0010`, `0011`, `0012`, `0013` y `0014` aplicadas en la BD compartida.
-- Tests backend: 50 aprobados.
+- Tests backend: 56 aprobados.
 - Cobertura backend: 81%.
 - `npm run lint` y `npm run build` aprobados.
 - `pip-audit`: sin vulnerabilidades conocidas en dependencias backend.

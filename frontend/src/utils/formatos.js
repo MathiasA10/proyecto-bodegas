@@ -4,6 +4,7 @@ const METODOS_PAGO = {
   YAPE: 'Yape',
   PLIN: 'Plin',
   CONTRA_ENTREGA: 'Contra entrega',
+  TARJETA: 'Tarjeta',
 };
 
 export function desglosarIgv(total) {
