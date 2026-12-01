@@ -38,6 +38,17 @@ class Bodega(models.Model):
     def __str__(self):
         return self.nombre_comercial
 
+class SecuenciaComprobante(models.Model):
+    bodega = models.OneToOneField(
+        Bodega, on_delete=models.CASCADE, related_name='secuencia_comprobante'
+    )
+    serie = models.CharField(max_length=4, default='B001')
+    ultimo_correlativo = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f'{self.serie}-{self.ultimo_correlativo:08d} ({self.bodega.nombre_comercial})'
+
+
 class Categoria(models.Model):
     bodega = models.ForeignKey(Bodega, on_delete=models.CASCADE, related_name='categorias')
     nombre = models.CharField(max_length=50)
@@ -90,6 +101,13 @@ def crear_categorias_iniciales(sender, instance, created, **kwargs):
         ]
     )
 
+
+@receiver(post_save, sender=Bodega)
+def crear_secuencia_comprobante(sender, instance, created, **kwargs):
+    if not created:
+        return
+    SecuenciaComprobante.objects.get_or_create(bodega=instance)
+
 class Pedido(models.Model):
     ESTADO_CHOICES = (
         ('PENDIENTE', 'Pendiente'),
@@ -117,6 +135,13 @@ class Pedido(models.Model):
     cliente_lng = models.DecimalField(max_digits=11, decimal_places=8, null=True, blank=True)
     distancia_km = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     total = models.DecimalField(max_digits=10, decimal_places=2, default=0.0)
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=0.0)
+    igv = models.DecimalField(max_digits=10, decimal_places=2, default=0.0)
+    serie_comprobante = models.CharField(max_length=4, default='B001')
+    correlativo_comprobante = models.PositiveIntegerField(default=0)
+    numero_comprobante = models.CharField(
+        max_length=20, null=True, blank=True
+    )
     estado = models.CharField(max_length=25, choices=ESTADO_CHOICES, default='PENDIENTE')
     metodo_entrega = models.CharField(max_length=15, choices=METODO_ENTREGA_CHOICES, default='RECOJO')
     metodo_pago = models.CharField(max_length=15, choices=METODO_PAGO_CHOICES, default='CONTRA_ENTREGA')
@@ -132,7 +157,12 @@ class Pedido(models.Model):
                 fields=['cliente', 'idempotency_key'],
                 condition=models.Q(idempotency_key__isnull=False),
                 name='pedido_idempotencia_unica_por_cliente',
-            )
+            ),
+            models.UniqueConstraint(
+                fields=['bodega', 'numero_comprobante'],
+                condition=models.Q(numero_comprobante__isnull=False),
+                name='pedido_comprobante_unico_por_bodega',
+            ),
         ]
 
     def __str__(self):

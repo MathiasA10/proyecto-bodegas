@@ -35,5 +35,11 @@ test.describe('compra como cliente', () => {
     await page.getByRole('button', { name: 'Confirmar pedido' }).click();
 
     await expect(page.getByRole('heading', { name: 'Pedido enviado' })).toBeVisible();
+    await expect(page.getByText(/B001-\d{8}/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Ver boleta' }).click();
+    await expect(page.getByText('IGV incluido (18%)')).toBeVisible();
+    await expect(page.getByText('Comprobante de demostración')).toBeVisible();
+    await expect(page.getByText(/B001-\d{8}/)).toBeVisible();
   });
 });

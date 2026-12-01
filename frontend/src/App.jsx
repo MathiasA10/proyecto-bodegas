@@ -22,6 +22,7 @@ const SeguimientoPedido = lazy(() => import('./pages/SeguimientoPedido'));
 const MisPedidosPage = lazy(() => import('./pages/MisPedidosPage'));
 const RecuperarPassword = lazy(() => import('./pages/RecuperarPassword'));
 const AyudaPage = lazy(() => import('./pages/AyudaPage'));
+const BoletaPage = lazy(() => import('./pages/BoletaPage'));
 
 function CargandoPagina() {
   return (
@@ -57,6 +58,14 @@ export default function App() {
             element={
               <RequireAuth roles={['CLIENTE', 'BODEGUERO']}>
                 <SeguimientoPedido />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/pedido/:id/boleta"
+            element={
+              <RequireAuth roles={['CLIENTE', 'BODEGUERO']}>
+                <BoletaPage />
               </RequireAuth>
             }
           />

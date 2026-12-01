@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import re
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 import cloudinary.uploader
 from django.db import IntegrityError, transaction
@@ -16,7 +16,15 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from .models import Usuario, Bodega, Categoria, Producto, Pedido, DetallePedido
+from .models import (
+    Usuario,
+    Bodega,
+    Categoria,
+    Producto,
+    Pedido,
+    DetallePedido,
+    SecuenciaComprobante,
+)
 from .serializers import (
     RegistroUsuarioSerializer,
     BodegaSerializer,
@@ -32,6 +40,7 @@ from .permissions import IsBodeguero, IsCliente
 from .utils.geo import haversine_km
 
 TELEFONO_PERU_RE = re.compile(r'^9\d{8}$')
+IGV_RATE = Decimal('0.18')
 logger = logging.getLogger(__name__)
 
 
@@ -62,7 +71,10 @@ def serializar_pedido(pedido):
         'direccion_entrega': pedido.direccion_entrega,
         'cliente_lat': float(pedido.cliente_lat) if pedido.cliente_lat is not None else None,
         'cliente_lng': float(pedido.cliente_lng) if pedido.cliente_lng is not None else None,
+        'subtotal': float(pedido.subtotal),
+        'igv': float(pedido.igv),
         'total': float(pedido.total),
+        'numero_comprobante': pedido.numero_comprobante,
         'estado': pedido.estado,
         'metodo_entrega': pedido.metodo_entrega,
         'metodo_pago': pedido.metodo_pago,
@@ -481,9 +493,29 @@ class CrearPedidoView(APIView):
 
             total += prod.precio * cantidad
 
-        # 3. Registrar el pedido principal
+        subtotal = (total / (Decimal('1') + IGV_RATE)).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+        igv = (total - subtotal).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+
+        # 3. Registrar el pedido principal y su comprobante
         try:
             with transaction.atomic():
+                secuencia = (
+                    SecuenciaComprobante.objects.select_for_update()
+                    .filter(bodega=bodega)
+                    .first()
+                )
+                if secuencia is None:
+                    secuencia = SecuenciaComprobante.objects.create(bodega=bodega)
+                secuencia.ultimo_correlativo += 1
+                secuencia.save(update_fields=['ultimo_correlativo'])
+                numero_comprobante = (
+                    f'{secuencia.serie}-{secuencia.ultimo_correlativo:08d}'
+                )
+
                 pedido = Pedido.objects.create(
                     bodega=bodega,
                     cliente=request.user,
@@ -493,7 +525,12 @@ class CrearPedidoView(APIView):
                     cliente_lat=Decimal(str(cliente_coords[0])) if cliente_coords else None,
                     cliente_lng=Decimal(str(cliente_coords[1])) if cliente_coords else None,
                     distancia_km=Decimal(str(round(distancia, 2))) if distancia is not None else None,
+                    subtotal=subtotal,
+                    igv=igv,
                     total=total,
+                    serie_comprobante=secuencia.serie,
+                    correlativo_comprobante=secuencia.ultimo_correlativo,
+                    numero_comprobante=numero_comprobante,
                     estado='PENDIENTE',
                     metodo_entrega=metodo_entrega,
                     metodo_pago=metodo_pago,
@@ -511,7 +548,10 @@ class CrearPedidoView(APIView):
                         {
                             'mensaje': 'Pedido ya procesado.',
                             'pedido_id': existente.id,
+                            'subtotal': float(existente.subtotal),
+                            'igv': float(existente.igv),
                             'total': float(existente.total),
+                            'numero_comprobante': existente.numero_comprobante,
                             'distancia_km': float(existente.distancia_km)
                             if existente.distancia_km is not None
                             else None,
@@ -538,7 +578,10 @@ class CrearPedidoView(APIView):
             {
                 'mensaje': 'Pedido generado exitosamente.',
                 'pedido_id': pedido.id,
+                'subtotal': float(subtotal),
+                'igv': float(igv),
                 'total': float(total),
+                'numero_comprobante': pedido.numero_comprobante,
                 'distancia_km': round(distancia, 2) if distancia is not None else None,
             },
             status=status.HTTP_201_CREATED
@@ -698,7 +741,10 @@ class SeguimientoPedidoView(APIView):
             'metodo_entrega': pedido.metodo_entrega,
             'metodo_pago': pedido.metodo_pago,
             'distancia_km': float(pedido.distancia_km) if pedido.distancia_km is not None else None,
+            'subtotal': float(pedido.subtotal),
+            'igv': float(pedido.igv),
             'total': float(pedido.total),
+            'numero_comprobante': pedido.numero_comprobante,
             'created_at': pedido.created_at.strftime('%Y-%m-%d %H:%M:%S'),
             'items': [
                 {
@@ -717,6 +763,77 @@ class SeguimientoPedidoView(APIView):
 
 
 # HU-15 Extra: Actualizar ubicación del repartidor (solo bodeguero)
+class BoletaPedidoView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        pedido = (
+            Pedido.objects.select_related('bodega', 'cliente')
+            .prefetch_related('detalles__producto')
+            .filter(id=pk)
+            .first()
+        )
+        if not pedido:
+            return Response(
+                {'error': 'Pedido no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        es_dueno = pedido.cliente_id == request.user.id
+        es_bodeguero = (
+            pedido.bodega.usuario_id == request.user.id
+            and request.user.rol == 'BODEGUERO'
+        )
+        if not (es_dueno or es_bodeguero):
+            return Response(
+                {'error': 'No tienes permiso para ver este comprobante.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        return Response(
+            {
+                'numero_comprobante': pedido.numero_comprobante,
+                'tipo': 'BOLETA',
+                'fecha': pedido.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                'bodega': {
+                    'nombre': pedido.bodega.nombre_comercial,
+                    'direccion': pedido.bodega.direccion,
+                    'telefono': pedido.bodega.telefono,
+                },
+                'cliente': {
+                    'nombre': pedido.nombre_cliente,
+                    'telefono': pedido.telefono_cliente,
+                    'direccion': pedido.direccion_entrega,
+                },
+                'metodo_entrega': pedido.metodo_entrega,
+                'metodo_pago': pedido.metodo_pago,
+                'items': [
+                    {
+                        'producto': detalle.producto_nombre or (
+                            detalle.producto.nombre
+                            if detalle.producto
+                            else 'Producto eliminado'
+                        ),
+                        'cantidad': detalle.cantidad,
+                        'precio_unitario': float(detalle.precio_unitario),
+                        'subtotal': float(
+                            detalle.cantidad * detalle.precio_unitario
+                        ),
+                    }
+                    for detalle in pedido.detalles.all()
+                ],
+                'subtotal': float(pedido.subtotal),
+                'igv': float(pedido.igv),
+                'total': float(pedido.total),
+                'leyenda': (
+                    'Comprobante de demostración. '
+                    'No válido ante SUNAT.'
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class ActualizarRepartidorView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsBodeguero]
 

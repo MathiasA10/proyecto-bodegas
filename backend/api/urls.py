@@ -20,6 +20,7 @@ from .views import (
     MisPedidosView,
     CambiarEstadoPedidoView,
     SeguimientoPedidoView,
+    BoletaPedidoView,
     ReporteVentasView,
     ActualizarRepartidorView,
 )
@@ -53,4 +54,5 @@ urlpatterns = [
     # Cliente autenticado: historial y seguimiento de pedidos
     path('cliente/pedidos/', MisPedidosView.as_view(), name='mis_pedidos'),
     path('cliente/pedidos/<int:pk>/seguimiento/', SeguimientoPedidoView.as_view(), name='seguimiento_pedido'),
+    path('cliente/pedidos/<int:pk>/boleta/', BoletaPedidoView.as_view(), name='boleta_pedido'),
 ]

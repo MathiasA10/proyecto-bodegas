@@ -194,17 +194,33 @@ export default function MisPedidosPage() {
                     </span>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-                    <span className="text-base font-extrabold text-slate-900">
-                      S/ {Number(pedido.total).toFixed(2)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/pedido/${pedido.id}/seguimiento`)}
-                      className="rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
-                    >
-                      Ver seguimiento
-                    </button>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div>
+                      <span className="text-base font-extrabold text-slate-900">
+                        S/ {Number(pedido.total).toFixed(2)}
+                      </span>
+                      {pedido.numero_comprobante && (
+                        <p className="text-[10px] text-slate-400">
+                          {pedido.numero_comprobante}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/pedido/${pedido.id}/boleta`)}
+                        className="rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-50"
+                      >
+                        Ver boleta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/pedido/${pedido.id}/seguimiento`)}
+                        className="rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+                      >
+                        Ver seguimiento
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

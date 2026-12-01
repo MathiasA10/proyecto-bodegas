@@ -441,6 +441,57 @@ class HistorialPedidoTests(BaseApiTestCase):
         self.assertEqual(detalle.producto_nombre, 'Agua 600ml')
 
 
+class ComprobanteTests(BaseApiTestCase):
+    def test_crear_pedido_calcula_igv_y_numero(self):
+        res = self.crear_pedido()
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['total'], 5.0)
+        self.assertEqual(res.data['subtotal'], 4.24)
+        self.assertEqual(res.data['igv'], 0.76)
+        self.assertRegex(res.data['numero_comprobante'], r'^B001-\d{8}$')
+
+    def test_correlativo_es_consecutivo_por_bodega(self):
+        primera = self.crear_pedido()
+        segunda = self.crear_pedido()
+
+        self.assertTrue(primera.data['numero_comprobante'].endswith('00000001'))
+        self.assertTrue(segunda.data['numero_comprobante'].endswith('00000002'))
+
+    def test_cliente_puede_ver_su_boleta(self):
+        pedido = self.crear_pedido()
+        res = self.client.get(
+            f"/api/cliente/pedidos/{pedido.data['pedido_id']}/boleta/"
+        )
+
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['numero_comprobante'], pedido.data['numero_comprobante'])
+        self.assertEqual(res.data['total'], 5.0)
+        self.assertEqual(res.data['igv'], 0.76)
+        self.assertIn('No válido ante SUNAT', res.data['leyenda'])
+
+    def test_otro_cliente_no_puede_ver_boleta(self):
+        pedido = self.crear_pedido()
+        otro = User.objects.create_user(
+            username='otro_boleta',
+            email='otro_boleta@test.com',
+            password='secret123',
+            rol='CLIENTE',
+        )
+        self.client.force_authenticate(user=otro)
+        res = self.client.get(
+            f"/api/cliente/pedidos/{pedido.data['pedido_id']}/boleta/"
+        )
+        self.assertEqual(res.status_code, 403)
+
+    def test_bodeguero_dueno_puede_ver_boleta(self):
+        pedido = self.crear_pedido()
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get(
+            f"/api/cliente/pedidos/{pedido.data['pedido_id']}/boleta/"
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+
+
 class CambiarEstadoPedidoTests(BaseApiTestCase):
     def setUp(self):
         super().setUp()

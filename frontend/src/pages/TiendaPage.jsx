@@ -33,6 +33,7 @@ import Toast from '../components/Toast';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useGeolocation } from '../hooks/useGeolocation';
+import { desglosarIgv } from '../utils/formatos';
 import { calcularDistanciaKm, formatearDistancia } from '../utils/geo';
 import { esTelefonoValido, normalizarTelefono } from '../utils/validators';
 import '../utils/fixLeafletIcon';
@@ -166,6 +167,7 @@ export default function TiendaPage() {
   const itemsCarrito = carritoDeTienda ? cart.items : [];
   const cantidadCarrito = carritoDeTienda ? cart.cantidadTotal : 0;
   const totalCarrito = carritoDeTienda ? cart.total : 0;
+  const desgloseCarrito = desglosarIgv(totalCarrito);
 
   const distanciaTienda =
     coords && tienda
@@ -287,7 +289,10 @@ export default function TiendaPage() {
 
       setPedidoCreado({
         id: res.data.pedido_id,
+        subtotal: res.data.subtotal,
+        igv: res.data.igv,
         total: res.data.total,
+        numeroComprobante: res.data.numero_comprobante,
         distancia: res.data.distancia_km,
       });
       cart.vaciar();
@@ -359,6 +364,26 @@ export default function TiendaPage() {
           </p>
 
           <div className="mt-5 space-y-2 rounded-2xl bg-cream-100 p-4 text-left text-sm">
+            {pedidoCreado.numeroComprobante && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Comprobante</span>
+                <span className="font-bold text-slate-900">
+                  {pedidoCreado.numeroComprobante}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-slate-500">Subtotal</span>
+              <span className="font-semibold text-slate-800">
+                S/ {formatoPrecio(pedidoCreado.subtotal)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">IGV incluido (18%)</span>
+              <span className="font-semibold text-slate-800">
+                S/ {formatoPrecio(pedidoCreado.igv)}
+              </span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Total</span>
               <span className="font-bold text-slate-900">
@@ -389,6 +414,12 @@ export default function TiendaPage() {
               className="flex-1 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
             >
               Seguir mi pedido
+            </button>
+            <button
+              onClick={() => navigate(`/pedido/${pedidoCreado.id}/boleta`)}
+              className="flex-1 rounded-xl border border-brand-200 bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50"
+            >
+              Ver boleta
             </button>
             <button
               onClick={() => navigate('/mapa')}
@@ -915,6 +946,18 @@ export default function TiendaPage() {
                           : metodoPago === 'PLIN'
                             ? 'Plin'
                             : 'Contra entrega'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t border-slate-200 pt-2">
+                      <span className="text-slate-500">Subtotal</span>
+                      <span className="font-semibold text-slate-800">
+                        S/ {formatoPrecio(desgloseCarrito.subtotal)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">IGV incluido (18%)</span>
+                      <span className="font-semibold text-slate-800">
+                        S/ {formatoPrecio(desgloseCarrito.igv)}
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-slate-200 pt-2">

@@ -1,0 +1,33 @@
+name: Security ZAP
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar carpeta de reportes
+        run: mkdir -p zap
+      - name: ZAP baseline web
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD/zap:/zap/wrk/:rw" -t ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t https://proyecto-bodegas-web.onrender.com -r web.html -I
+      - name: ZAP baseline API
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD/zap:/zap/wrk/:rw" -t ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t https://proyecto-bodegas-api.onrender.com/api/public/bodegas/ -r api.html -I
+      - name: Subir reportes ZAP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap

@@ -51,6 +51,15 @@ npx playwright install chromium
 
 El frontend apunta por defecto a `http://127.0.0.1:8000/api/`; el backend debe correr en el puerto 8000. Se puede sobreescribir con `VITE_API_URL`.
 
+## CI/CD con GitHub Actions
+
+- `.github/workflows/ci.yml`: backend con PostgreSQL, frontend, E2E y accesibilidad.
+- `.github/workflows/security.yml`: ZAP baseline semanal y escaneos de dependencias.
+- `.github/workflows/load.yml`: Locust semanal/manual con validación de p95.
+- `.github/workflows/deploy.yml`: dispara el Deploy Hook de Render solo si CI pasó.
+- En Render debe estar desactivado Auto-Deploy; el secreto `RENDER_DEPLOY_HOOK_URL` vive en GitHub.
+- Activar branch protection con checks obligatorios en `main`.
+
 ## Despliegue en Render
 
 - Despliegue verificado en Render. Servicios: `proyecto-bodegas-api` (Django, plan free, `ohio`) y `proyecto-bodegas-web` (React static site).
@@ -73,6 +82,7 @@ El frontend apunta por defecto a `http://127.0.0.1:8000/api/`; el backend debe c
 - La migración `api/0007` (categorías por bodega, imagen Cloudinary y OTP) ya está aplicada en la BD remota.
 - La migración `api/0008` (estado `LISTO_PARA_RECOGER` y conversión de pedidos de recojo) ya está aplicada en la BD remota.
 - Las migraciones `api/0009`, `0010` y `0011` (idempotencia, cascadas seguras y snapshot de producto) ya están aplicadas en la BD remota.
+- Las migraciones `api/0012`, `0013` y `0014` (IGV, boleta simulada y correlativo por bodega) ya están aplicadas en la BD remota.
 - Imágenes de productos: `CLOUDINARY_URL` en `backend/.env`; la subida se hace desde el backend con `cloudinary.uploader`.
 - Recuperación de contraseña por OTP de 6 dígitos: en producción se envía con Brevo HTTP API mediante `BREVO_API_KEY` y `DEFAULT_FROM_EMAIL`; sin esa clave usa consola en desarrollo.
 - `core/test_settings.py` usa SQLite en memoria, email locmem y throttles altos para tests; no toca la BD remota.
@@ -95,7 +105,8 @@ El frontend apunta por defecto a `http://127.0.0.1:8000/api/`; el backend debe c
 - `Categoria`: pertenece a una bodega; nombre único por bodega; al crear una bodega se generan `Abarrotes`, `Bebidas`, `Limpieza`, `Snacks`, `Otros`; el bodeguero puede crear/eliminar las suyas.
 - `Producto`: pertenece a una bodega y a una categoría de esa misma bodega; imagen opcional subida a Cloudinary (`imagen`, `imagen_public_id`).
 - `PasswordResetOTP`: código de 6 dígitos hasheado, vence en 10 minutos, máximo 5 intentos y 3 solicitudes cada 15 minutos.
-- `Pedido`: métodos `RECOJO`/`DELIVERY`, pagos `YAPE`/`PLIN`/`CONTRA_ENTREGA`; guarda `cliente`, coordenadas del cliente, `distancia_km` y claves de idempotencia.
+- `Pedido`: métodos `RECOJO`/`DELIVERY`, pagos `YAPE`/`PLIN`/`CONTRA_ENTREGA`; guarda `cliente`, coordenadas, `distancia_km`, claves de idempotencia, `subtotal`, `igv`, `total` y datos del comprobante.
+- `SecuenciaComprobante`: una por bodega; serie `B001` y correlativo propio. El número sigue el formato `B001-00000001`.
 - `DetallePedido`: guarda precio unitario y snapshot de `producto_nombre`; el producto puede quedar nulo sin perder el historial.
 - `Bodega.usuario` y `Pedido.bodega` usan `PROTECT`; `Pedido.cliente` y `DetallePedido.producto` usan `SET_NULL`.
 
@@ -156,6 +167,9 @@ Reglas clave:
 - `src/pages/BodegaDashboard.jsx`: pestañas perfil, mi tienda, pedidos y reportes.
 - `src/pages/BodegaPedidos.jsx`: pedidos, estados, distancia y mapa del repartidor.
 - `src/pages/SeguimientoPedido.jsx`: seguimiento autenticado con polling, línea de tiempo según delivery/recojo y destino correcto.
+- `src/pages/BoletaPage.jsx`: boleta simulada imprimible con subtotal, IGV incluido y número de comprobante.
+- `src/pages/AyudaPage.jsx`: centro de ayuda y FAQ.
+- `e2e/a11y.spec.js`: pruebas de accesibilidad con `axe-core`.
 - `src/index.css`: tokens Tailwind `brand` (verde), `accent` (ámbar) y `cream`.
 
 Convenciones:
@@ -173,10 +187,11 @@ Convenciones:
 - Despliegue en Render y OTP real con Brevo: verificados.
 - Code-splitting con `React.lazy` + `Suspense`: implementado; el bundle inicial bajó de ~562 kB a ~301 kB y las páginas pesadas se cargan por separado.
 - Rate limiting por scopes en login, registro, OTP y creación de pedidos: implementado y probado.
-- Pruebas E2E con Playwright: 12 aprobadas (escritorio y móvil) usando `core.e2e_settings` y `seed_e2e`; incluye checkout de recojo.
+- Pruebas E2E con Playwright: 16 aprobadas (escritorio y móvil) usando `core.e2e_settings` y `seed_e2e`; incluye checkout de recojo y accesibilidad.
+- IGV 18% incluido en el precio y boleta simulada con correlativo por bodega.
 - Migraciones `0006`, `0007` y `0008` aplicadas en la BD compartida.
-- Migraciones `0009`, `0010` y `0011` aplicadas en la BD compartida.
-- Tests backend: 45 aprobados.
+- Migraciones `0009`, `0010`, `0011`, `0012`, `0013` y `0014` aplicadas en la BD compartida.
+- Tests backend: 50 aprobados.
 - Cobertura backend: 81%.
 - `npm run lint` y `npm run build` aprobados.
 - `pip-audit`: sin vulnerabilidades conocidas en dependencias backend.
@@ -195,6 +210,8 @@ Convenciones:
 
 ## Pendientes sugeridos
 
+- Configurar `RENDER_DEPLOY_HOOK_URL` en GitHub y desactivar Auto-Deploy en Render.
+- Activar branch protection con checks obligatorios en `main`.
 - Subir imágenes a los productos demo de Bodega Math.
-- Auditoría con ZAP (requiere entorno con Docker/ZAP) y revisión con lector de pantalla.
-- Completar hallazgos UX de Nielsen de menor prioridad (contraste de textos pequeños, unificación total de formato de precios, atajos de teclado).
+- Revisar hallazgos de ZAP cuando llegue el primer reporte semanal.
+- Completar hallazgos UX de Nielsen de menor prioridad (contraste de textos pequeños, atajos de teclado).
